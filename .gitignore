@@ -1,0 +1,25 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node / Build outputs (jika suatu saat digunakan)
+node_modules/
+.next/
+dist/
+out/
+
+# Logs
+*.log
+npm-debug.log*
