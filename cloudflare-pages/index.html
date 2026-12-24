@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aplikasi Pembayaran Kos</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">K</div>
+        <div>
+          <p class="brand-title" id="headerKosName">Aplikasi Kos</p>
+          <p class="brand-sub">Aplikasi Pembayaran Sewa Kamar Kos Bulanan</p>
+        </div>
+      </div>
+      <div class="mode-switch">
+        <button type="button" class="mode-btn active" id="tabTenantBtn" onclick="switchMode('tenant')">Portal Penyewa</button>
+        <button type="button" class="mode-btn" id="tabOwnerBtn" onclick="switchMode('owner')">Panel Owner</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- BANNER KONFIGURASI API (MUNCUL JIKA config.js BELUM DIISI) -->
+    <div id="apiConfigBanner" class="warn-box hidden">
+      <h3 style="margin:0 0 6px;font-size:16px;">Konfigurasi URL Google Apps Script Diperlukan</h3>
+      <p style="margin:0 0 10px;font-size:13px;">
+        Isi <code>APPS_SCRIPT_URL</code> di file <code>config.js</code> dengan link Web App <code>/exec</code> Anda, atau tempel sementara di bawah ini untuk pengujian di browser ini:
+      </p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <input type="url" id="manualApiUrlInput" placeholder="https://script.google.com/macros/s/.../exec" style="flex:1;min-width:240px;">
+        <button type="button" class="btn btn-primary" onclick="saveManualApiUrl()">Simpan &amp; Muat</button>
+      </div>
+    </div>
+
+    <!-- ==================== PORTAL PENYEWA ==================== -->
+    <section id="tenantSection">
+      <div class="card">
+        <h2 class="card-title">Cek &amp; Bayar Tagihan Bulanan</h2>
+        <p class="card-subtitle">Pilih kamar Anda untuk melihat rincian tagihan, menginput angka KWH meter akhir, dan mengupload foto KWH meter.</p>
+
+        <div class="grid-3">
+          <div class="form-group">
+            <label for="tenantRoomSelect">Pilih Kamar</label>
+            <select id="tenantRoomSelect" onchange="onTenantRoomChange()">
+              <option value="">-- Memuat daftar kamar... --</option>
+            </select>
+          </div>
+          <div class="form-group hidden" id="tenantPinGroup">
+            <label for="tenantPinInput">PIN Kamar</label>
+            <input type="password" id="tenantPinInput" placeholder="Masukkan PIN kamar" onkeydown="if(event.key==='Enter') loadTenantBills()">
+          </div>
+          <div class="form-group" style="display:flex;align-items:flex-end;">
+            <button type="button" class="btn btn-primary" style="width:100%;" onclick="loadTenantBills()">Lihat Tagihan</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="tenantBillsContainer"></div>
+    </section>
+
+    <!-- ==================== PANEL OWNER ==================== -->
+    <section id="ownerSection" class="hidden">
+      <div class="card" id="ownerLoginCard">
+        <h2 class="card-title">Masuk Panel Owner</h2>
+        <p class="card-subtitle">Kelola kamar, angka KWH meter awal, tagihan bulanan, verifikasi pembayaran, dan tarif listrik.</p>
+        <div class="grid-2" style="max-width:480px;">
+          <div class="form-group">
+            <label for="ownerPinInput">PIN Owner</label>
+            <input type="password" id="ownerPinInput" placeholder="Default: 1234" onkeydown="if(event.key==='Enter') loginOwner()">
+          </div>
+          <div class="form-group" style="display:flex;align-items:flex-end;">
+            <button type="button" class="btn btn-primary" style="width:100%;" onclick="loginOwner()">Masuk</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="ownerDashboard" class="hidden">
+        <div class="subtabs">
+          <button type="button" class="subtab-btn active" id="subtabBillsBtn" onclick="switchOwnerTab('bills')">Tagihan Bulanan</button>
+          <button type="button" class="subtab-btn" id="subtabRoomsBtn" onclick="switchOwnerTab('rooms')">Data Kamar &amp; KWH Awal</button>
+          <button type="button" class="subtab-btn" id="subtabSettingsBtn" onclick="switchOwnerTab('settings')">Pengaturan Kos</button>
+          <button type="button" class="subtab-btn" style="margin-left:auto;color:#b91c1c;" onclick="logoutOwner()">Keluar</button>
+        </div>
+
+        <!-- TAB TAGIHAN -->
+        <div id="ownerBillsTab">
+          <div class="grid-4" style="margin-bottom:16px;" id="ownerStatsGrid"></div>
+
+          <div class="card">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;">
+              <div>
+                <h3 class="card-title">Buat Tagihan Bulanan</h3>
+                <p class="card-subtitle" style="margin-bottom:0;">Generate tagihan untuk semua kamar terisi menggunakan angka KWH awal masing-masing kamar.</p>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                <input type="month" id="generatePeriodeInput" style="width:auto;">
+                <button type="button" class="btn btn-primary" onclick="handleGenerateBills()">Generate Semua Kamar</button>
+                <button type="button" class="btn btn-outline" onclick="openBillModal()">+ Tagihan Satuan</button>
+              </div>
+            </div>
+
+            <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong style="font-size:14px;">Generate Otomatis Tanggal 1 Setiap Bulan</strong>
+                  <span id="autoTriggerBadge" class="badge badge-neutral">Memuat...</span>
+                </div>
+                <div id="autoTriggerInfo" style="font-size:12px;color:var(--text-muted);margin-top:4px;"></div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                <select id="autoTriggerHourSelect" style="width:auto;" title="Jam eksekusi otomatis">
+                  <option value="0">Pukul 00:00</option>
+                  <option value="1" selected>Pukul 01:00</option>
+                  <option value="6">Pukul 06:00</option>
+                  <option value="8">Pukul 08:00</option>
+                </select>
+                <button type="button" class="btn btn-success btn-sm" id="btnEnableAutoTrigger" onclick="toggleAutoTrigger(true)">Aktifkan Otomatis Tgl 1</button>
+                <button type="button" class="btn btn-outline btn-sm hidden" id="btnDisableAutoTrigger" onclick="toggleAutoTrigger(false)">Nonaktifkan</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
+              <h3 class="card-title" style="margin:0;">Daftar Tagihan</h3>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                <select id="filterPeriode" onchange="renderOwnerBills()" style="width:auto;">
+                  <option value="">Semua Periode</option>
+                </select>
+                <select id="filterStatus" onchange="renderOwnerBills()" style="width:auto;">
+                  <option value="">Semua Status</option>
+                  <option value="Menunggu Input KWH">Menunggu Input KWH</option>
+                  <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
+                  <option value="Lunas">Lunas</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap" id="ownerBillsTableWrap"></div>
+          </div>
+        </div>
+
+        <!-- TAB KAMAR -->
+        <div id="ownerRoomsTab" class="hidden">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+              <div>
+                <h3 class="card-title" style="margin:0;">Data Kamar &amp; KWH Meter Awal</h3>
+                <p class="card-subtitle" style="margin:4px 0 0;">Atur biaya sewa, air, sampah, keamanan/banjar, dan angka KWH meter awal per kamar.</p>
+              </div>
+              <button type="button" class="btn btn-primary" onclick="openRoomModal()">+ Tambah Kamar</button>
+            </div>
+            <div class="table-wrap" id="ownerRoomsTableWrap"></div>
+          </div>
+        </div>
+
+        <!-- TAB PENGATURAN -->
+        <div id="ownerSettingsTab" class="hidden">
+          <div class="card">
+            <h3 class="card-title">Pengaturan Kos &amp; Tarif</h3>
+            <p class="card-subtitle">Atur tarif per KWH listrik, biaya default kamar baru, rekening tujuan transfer, dan PIN Owner.</p>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="setNamaKos">Nama Kos</label>
+                <input type="text" id="setNamaKos">
+              </div>
+              <div class="form-group">
+                <label for="setTarifKwh">Tarif Listrik per KWH (Rp)</label>
+                <input type="number" id="setTarifKwh" min="0" step="50">
+              </div>
+              <div class="form-group">
+                <label for="setBiayaAir">Biaya Air Default (Rp)</label>
+                <input type="number" id="setBiayaAir" min="0" step="1000">
+              </div>
+              <div class="form-group">
+                <label for="setBiayaSampah">Iuran Sampah Default (Rp)</label>
+                <input type="number" id="setBiayaSampah" min="0" step="1000">
+              </div>
+              <div class="form-group">
+                <label for="setBiayaBanjar">Biaya Keamanan / Banjar Default (Rp)</label>
+                <input type="number" id="setBiayaBanjar" min="0" step="1000">
+              </div>
+              <div class="form-group">
+                <label for="setPinOwner">PIN Owner</label>
+                <input type="text" id="setPinOwner">
+              </div>
+              <div class="form-group">
+                <label for="setFolderFotoId">ID Folder Google Drive (Opsional)</label>
+                <input type="text" id="setFolderFotoId" placeholder="Kosongkan agar dibuat otomatis">
+              </div>
+              <div class="form-group">
+                <label for="setInfoRekening">Info Rekening / Pembayaran</label>
+                <input type="text" id="setInfoRekening" placeholder="Contoh: BCA 1234567890 a.n. Pemilik Kos">
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" onclick="handleSaveSettings()">Simpan Pengaturan</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL KAMAR -->
+  <div id="roomModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="roomModalTitle">Tambah / Edit Kamar</h3>
+        <button type="button" class="close-btn" onclick="closeModal('roomModalBackdrop')">&times;</button>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="rmId">ID Kamar</label>
+          <input type="text" id="rmId" placeholder="Contoh: K01">
+        </div>
+        <div class="form-group">
+          <label for="rmNama">Nama Kamar</label>
+          <input type="text" id="rmNama" placeholder="Contoh: Kamar 01">
+        </div>
+        <div class="form-group">
+          <label for="rmPenyewa">Nama Penyewa</label>
+          <input type="text" id="rmPenyewa" placeholder="Nama lengkap penyewa">
+        </div>
+        <div class="form-group">
+          <label for="rmWa">No. WhatsApp</label>
+          <input type="text" id="rmWa" placeholder="0812...">
+        </div>
+        <div class="form-group">
+          <label for="rmSewa">Biaya Sewa Kamar (Rp)</label>
+          <input type="number" id="rmSewa" min="0" step="10000">
+        </div>
+        <div class="form-group">
+          <label for="rmAir">Biaya Pemakaian Air (Rp)</label>
+          <input type="number" id="rmAir" min="0" step="1000">
+        </div>
+        <div class="form-group">
+          <label for="rmSampah">Biaya Iuran Sampah (Rp)</label>
+          <input type="number" id="rmSampah" min="0" step="1000">
+        </div>
+        <div class="form-group">
+          <label for="rmBanjar">Biaya Keamanan / Banjar (Rp)</label>
+          <input type="number" id="rmBanjar" min="0" step="1000">
+        </div>
+        <div class="form-group">
+          <label for="rmKwhAwal">Angka KWH Meter Awal</label>
+          <input type="number" id="rmKwhAwal" min="0" step="0.01">
+        </div>
+        <div class="form-group">
+          <label for="rmPin">PIN Kamar (Opsional)</label>
+          <input type="text" id="rmPin" placeholder="Kosongkan jika tanpa PIN">
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="rmStatus">Status Kamar</label>
+        <select id="rmStatus">
+          <option value="Terisi">Terisi</option>
+          <option value="Kosong">Kosong</option>
+        </select>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('roomModalBackdrop')">Batal</button>
+        <button type="button" class="btn btn-primary" onclick="handleSaveRoom()">Simpan Kamar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TAGIHAN SATUAN / EDIT -->
+  <div id="billModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="billModalTitle">Buat / Edit Tagihan</h3>
+        <button type="button" class="close-btn" onclick="closeModal('billModalBackdrop')">&times;</button>
+      </div>
+      <input type="hidden" id="blIdTagihan">
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="blPeriode">Periode</label>
+          <input type="month" id="blPeriode">
+        </div>
+        <div class="form-group">
+          <label for="blKamar">Kamar</label>
+          <select id="blKamar" onchange="onBillRoomSelectChange()"></select>
+        </div>
+        <div class="form-group">
+          <label for="blSewa">Biaya Sewa Kamar (Rp)</label>
+          <input type="number" id="blSewa" min="0">
+        </div>
+        <div class="form-group">
+          <label for="blAir">Biaya Pemakaian Air (Rp)</label>
+          <input type="number" id="blAir" min="0">
+        </div>
+        <div class="form-group">
+          <label for="blSampah">Biaya Iuran Sampah (Rp)</label>
+          <input type="number" id="blSampah" min="0">
+        </div>
+        <div class="form-group">
+          <label for="blBanjar">Biaya Keamanan / Banjar (Rp)</label>
+          <input type="number" id="blBanjar" min="0">
+        </div>
+        <div class="form-group">
+          <label for="blKwhAwal">Angka KWH Meter Awal (Diisi Owner)</label>
+          <input type="number" id="blKwhAwal" min="0" step="0.01">
+        </div>
+        <div class="form-group">
+          <label for="blTarifKwh">Tarif per KWH (Rp)</label>
+          <input type="number" id="blTarifKwh" min="0">
+        </div>
+        <div class="form-group">
+          <label for="blKwhAkhir">Angka KWH Akhir (Opsional)</label>
+          <input type="number" id="blKwhAkhir" min="0" step="0.01" placeholder="Diisi penyewa saat bayar">
+        </div>
+        <div class="form-group">
+          <label for="blStatus">Status Pembayaran</label>
+          <select id="blStatus">
+            <option value="Menunggu Input KWH">Menunggu Input KWH</option>
+            <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
+            <option value="Lunas">Lunas</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="blCatatan">Catatan</label>
+        <input type="text" id="blCatatan" placeholder="Catatan opsional">
+      </div>
+      <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+        <input type="checkbox" id="blSyncKwh" checked style="width:auto;">
+        <label for="blSyncKwh" style="margin:0;font-weight:500;">Simpan KWH Awal ini ke data master kamar</label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('billModalBackdrop')">Batal</button>
+        <button type="button" class="btn btn-primary" onclick="handleSaveBill()">Simpan Tagihan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PREVIEW FOTO -->
+  <div id="photoModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal" style="max-width:680px;">
+      <div class="modal-header">
+        <h3 id="photoModalTitle">Foto KWH Meter</h3>
+        <button type="button" class="close-btn" onclick="closeModal('photoModalBackdrop')">&times;</button>
+      </div>
+      <div id="photoModalBody" style="text-align:center;"></div>
+    </div>
+  </div>
+
+  <!-- LOADING & TOAST -->
+  <div id="loadingOverlay" class="loading-overlay hidden">
+    <div class="spinner"></div>
+    <span id="loadingText">Memproses...</span>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
