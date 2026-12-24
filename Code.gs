@@ -973,15 +973,40 @@ function getDriveImageDataUrl(pin, fileUrl) {
   ensureDatabase_();
   assertOwnerPin_(pin);
 
+  const settings = getSettingsMap_();
+  const allowedFolderId = String(settings.folder_foto_id || '').trim();
+  if (!allowedFolderId) {
+    throw new Error('Folder foto belum dikonfigurasi.');
+  }
+
   const fileId = extractDriveFileId_(fileUrl);
   if (!fileId) {
     throw new Error('ID file Google Drive tidak valid.');
   }
 
   const file = DriveApp.getFileById(fileId);
+  if (!isFileInFolder_(file, allowedFolderId)) {
+    throw new Error('Akses ditolak: file berada di luar folder foto kos.');
+  }
+
   const blob = file.getBlob();
+  const contentType = String(blob.getContentType() || '');
+  if (!contentType.startsWith('image/')) {
+    throw new Error('File bukan gambar yang valid.');
+  }
+
   const base64 = Utilities.base64Encode(blob.getBytes());
-  return 'data:' + blob.getContentType() + ';base64,' + base64;
+  return 'data:' + contentType + ';base64,' + base64;
+}
+
+function isFileInFolder_(file, folderId) {
+  const parents = file.getParents();
+  while (parents.hasNext()) {
+    if (parents.next().getId() === folderId) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // ============================================================================
