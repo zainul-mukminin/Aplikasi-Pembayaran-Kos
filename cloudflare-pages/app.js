@@ -10,18 +10,26 @@ const state = {
   uploadBuffers: {}
 };
 
+function isValidScriptUrl(url) {
+  return /^https:\/\/script\.google\.com\/.+\/exec(\?.*)?$/i.test(String(url || '').trim());
+}
+
 function getApiUrl() {
   const configured = (window.APP_CONFIG && window.APP_CONFIG.APPS_SCRIPT_URL) || '';
-  if (configured && configured.indexOf('GANTI_DENGAN') === -1) {
+  if (isValidScriptUrl(configured)) {
     return configured.trim();
   }
-  return (localStorage.getItem(STORAGE_API_KEY) || '').trim();
+  const saved = (localStorage.getItem(STORAGE_API_KEY) || '').trim();
+  if (isValidScriptUrl(saved)) {
+    return saved;
+  }
+  return '';
 }
 
 function saveManualApiUrl() {
   const val = document.getElementById('manualApiUrlInput').value.trim();
-  if (!val || !val.startsWith('https://script.google.com/')) {
-    showToast('Masukkan URL Google Apps Script /exec yang valid.', 'error');
+  if (!isValidScriptUrl(val)) {
+    showToast('Masukkan URL Google Apps Script yang diawali https://script.google.com/ dan berakhiran /exec.', 'error');
     return;
   }
   localStorage.setItem(STORAGE_API_KEY, val);
@@ -32,7 +40,8 @@ function saveManualApiUrl() {
 async function callApi(action, ...args) {
   const apiUrl = getApiUrl();
   if (!apiUrl) {
-    throw new Error('URL Google Apps Script belum dikonfigurasi di config.js.');
+    document.getElementById('apiConfigBanner').classList.remove('hidden');
+    throw new Error('URL Google Apps Script belum valid atau belum dikonfigurasi di config.js.');
   }
 
   const response = await fetch(apiUrl, {
@@ -46,6 +55,10 @@ async function callApi(action, ...args) {
   });
 
   if (!response.ok) {
+    if (response.status === 404) {
+      document.getElementById('apiConfigBanner').classList.remove('hidden');
+      throw new Error('Gagal menghubungi server (HTTP 404). Pastikan URL /exec di config.js aktif dan tidak terpotong.');
+    }
     throw new Error('Gagal menghubungi server (HTTP ' + response.status + ').');
   }
 
